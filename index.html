@@ -967,11 +967,7 @@ const GlView = (stage, { still }) => {
   const view = {
     kind: "gl",
     stone(e, x, y, pop) { const h = add(e, x, y); if (pop && !still()) { h.s = .6; h.a = 0; h.grow = performance.now(); } return h; },
-    hand(e, x) {
-      let h = nextOne && nextOne.e === e ? nextOne : null;
-      if (h) { nextOne = null; h.slot = null; h.gx = x; h.gy = 5; h.ts = 1; if (still()) { [h.x, h.y] = home(h); h.s = 1; } } else h = view.stone(e, x, 5, true);
-      h.order = 2; holder = h; wake(); return h;
-    },
+    hand(e, x) { const h = view.stone(e, x, 5, true); h.order = 2; holder = h; wake(); return h; },
     next(e) {
       if (nextOne) { drop(nextOne); nextOne = null; }
       if (e) { nextOne = add(e, 0, 0, "next"); nextOne.ts = NS; nextOne.s = still() ? NS : NS * .5; if (!still()) { nextOne.a = 0; nextOne.grow = performance.now(); } } wake();
@@ -980,8 +976,7 @@ const GlView = (stage, { still }) => {
     fall(h, x, y, ms) { h.x = X0 + x * P; h.s = h.ts = 1; h.order = 1; go(h, x, y, ms, true); },
     settle(h, x, y, ms) { if (h.gx !== x || h.gy !== y) { go(h, x, y, ms, true); h.bump = true; setTimeout(() => { if (h.bump) { h.bump = false; view.land(h, .5); } }, ms); } },
     land(h, power = 1) {
-      h.order = 0; if (still()) return; h.vq += 7.5 * power;
-      const below = list.find(o => o.gx === h.gx && o.gy === h.gy - 1 && !o.slot && !o.eaten); if (below) below.vq += 3.2 * power; wake();
+      h.order = 0; if (still()) return; h.vq += 7.5 * power; wake();
     },
     gather(to, from, v, at, ms) {
       if (still()) { from.forEach(drop); return; }
@@ -991,7 +986,6 @@ const GlView = (stage, { still }) => {
     fuse(h, v, k, [x, y], first) {
       for (const o of h.parts || []) drop(o); h.parts = h.melt = null; h.e = v; h.look = looks(v); h.order = 1; wake(); if (still()) return;
       const now = performance.now(), c = h.look.c; h.s = 1 + .035 * k; h.vs = 2.2 + 1.5 * (k - 2); h.vq = -2.5;
-      for (const o of list) if (o !== h && !o.slot && o !== holder) { const dx = o.x - h.x, dy = o.y - h.y, r = Math.hypot(dx, dy) / P; if (r > .1 && r < 1.2 + k * .5) { const f = S * (k - 1) * 1.15 / (r * r + .4); o.vox += dx / (r * P) * f * 2; o.voy += dy / (r * P) * f * 2; } }
       if (k >= 3) for (let i = 0; i < k - 2; i++) waves.push({ x: h.x, y: h.y, c, t: now + i * 90, ms: 620, far: S * (.9 + .5 * k), power: .5 });
       if (k >= 4 || first) for (let i = 0; i < 6 + 2 * k; i++) { const a = i * 2.4, f = S * (3 + 2.4 * ((i * .618) % 1)); drops.push({ x: h.x, y: h.y, vx: Math.cos(a) * f, vy: Math.sin(a) * f - S * 2, r: S * (.05 + .06 * ((i * .37) % 1)), c, t: now, ms: 520 + 30 * (i % 5) }); }
       if (first || k === 5) waves.push({ x: h.x, y: h.y, c, t: now, ms: 2000, far: Math.hypot(W, H), power: .35, fill: .42 });
