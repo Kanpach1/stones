@@ -62,14 +62,17 @@ header { display: flex; justify-content: space-between; align-items: center; hei
 .col.on::after { opacity: .2; }
 .stone { width: var(--s); height: var(--s); border-radius: calc(var(--s) * .24); display: grid; place-items: center; font-size: calc(var(--s) * .5); line-height: 1; letter-spacing: -.03em; box-shadow: inset 0 calc(var(--s) * -.045) 0 rgba(23, 25, 34, .09), inset 0 calc(var(--s) * .03) 0 rgba(255, 255, 255, .35), var(--halo, 0 0 0 transparent); }
 #stage .stone { position: absolute; left: 0; top: 0; z-index: 2; pointer-events: none; transform-origin: 50% 100%; }
-.ring, .dot, .finger { position: absolute; left: 0; top: 0; width: var(--s); height: var(--s); pointer-events: none; z-index: 3; }
+.ring, .finger { position: absolute; left: 0; top: 0; width: var(--s); height: var(--s); pointer-events: none; z-index: 3; }
 .ring { border-radius: calc(var(--s) * .24); border: calc(var(--s) * .07) solid var(--c); }
-.dot { border-radius: 50%; background: var(--c); }
 .finger { border-radius: 50%; background: rgba(23, 25, 34, .22); border: 3px solid #fff; animation: press 1.5s .5s infinite backwards; }
 @keyframes press { 0% { opacity: 0; scale: 1.15; } 30% { opacity: 1; scale: .72; } 55% { opacity: 1; scale: .72; } 80%, 100% { opacity: 0; scale: 1.15; } }
 #wash { position: fixed; inset: 0; z-index: -1; opacity: 0; pointer-events: none; }
 
-#result { position: absolute; left: 0; right: 0; top: 0; height: calc(56px + var(--s)); z-index: 5; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; text-align: center; background: #fff; }
+#gl { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.gl main { position: relative; }
+.gl #nextStone { visibility: hidden; }
+
+#result { position: absolute; left: 0; right: 0; top: 0; height: calc(56px + var(--s)); z-index: 5; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; text-align: center; }
 #score { font-size: min(54px, 13vw, calc(var(--s) * .85)); line-height: 1; font-variant-numeric: tabular-nums; }
 #label { font-size: 14px; color: var(--soft); display: flex; gap: 6px; align-items: center; min-height: 20px; }
 #label svg { width: 18px; height: 18px; }
@@ -610,95 +613,6 @@ if (typeof module !== "undefined") module.exports = CoreSeed;
 <script>
 "use strict";
 
-(function (root) {
-  const PENTA = [0, 2, 4, 7, 9];
-  const midiHz = m => 440 * 2 ** ((m - 69) / 12);
-  const chainMidi = n => {
-    let i = n + 2;
-    while (i > 11) i -= 5;
-    return 60 + PENTA[i % 5] + 12 * Math.floor(i / 5);
-  };
-
-  function createAudioSfx(initialEnabled = true) {
-    let enabled = Boolean(initialEnabled);
-    let ctx = null;
-    let out = null;
-
-    function ensure() {
-      if (!enabled) return null;
-      if (!ctx) {
-        const AudioCtx = window.AudioContext || window.webkitAudioContext;
-        if (!AudioCtx) return null;
-        ctx = new AudioCtx();
-        out = ctx.createGain();
-        out.gain.value = 0.45;
-        out.connect(ctx.destination);
-      }
-      if (ctx.state === "suspended") {
-        ctx.resume().catch(() => {});
-      }
-      return ctx;
-    }
-
-    function tone(freq, delaySec, durSec, vol, type = "sine") {
-      const a = ensure();
-      if (!a) return;
-      const t = a.currentTime + Math.max(0, delaySec);
-      const osc = a.createOscillator();
-      const gain = a.createGain();
-      osc.type = type;
-      osc.frequency.value = freq;
-      gain.gain.setValueAtTime(0.0001, t);
-      gain.gain.linearRampToValueAtTime(vol, t + 0.006);
-      gain.gain.exponentialRampToValueAtTime(0.0005, t + durSec);
-      osc.connect(gain);
-      gain.connect(out);
-      osc.start(t);
-      osc.stop(t + durSec + 0.03);
-    }
-
-    function bell(freq, vol, durSec, delaySec = 0) {
-      tone(freq, delaySec, durSec, vol, "sine");
-      tone(freq * 2.004, delaySec, durSec * 0.42, vol * 0.2, "sine");
-    }
-
-    return {
-      isEnabled: () => enabled,
-      setEnabled(v) { enabled = Boolean(v); },
-      unlock() { ensure(); },
-      land(exp) {
-        tone(Math.max(85, 165 - exp * 6), 0, 0.085, 0.09, "triangle");
-      },
-      merge(stepIndex, k) {
-        const m = chainMidi(stepIndex);
-        if (k >= 5) {
-          [0, 4, 7, 12, 16].forEach((s, i) => bell(midiHz(m + s), 0.11, 0.9, i * 0.025));
-        } else if (k >= 3) {
-          const offsets = k === 4 ? [0, 4, 7, 12] : [0, 4, 7];
-          offsets.forEach((s, i) => bell(midiHz(m + s), 0.10, 0.65, i * 0.022));
-        } else {
-          bell(midiHz(m), 0.12, 0.45, 0);
-        }
-      },
-      milestone(exp) {
-        tone(65.4, 0, 0.9, 0.22, "sine");
-        bell(523.25 * 2 ** (((exp - 14) * 2) / 12), 0.13, 1.4, 0.04);
-      },
-      best() {
-        [0, 4, 7, 12].forEach((s, i) => bell(392 * 2 ** (s / 12), 0.09, 0.9, i * 0.07));
-      },
-      over() {
-        [0, -3, -7, -12].forEach((s, i) => bell(329.6 * 2 ** (s / 12), 0.09, 0.85, i * 0.12));
-      },
-    };
-  }
-
-  root.CoreAudio = { createAudioSfx };
-})(typeof window !== "undefined" ? window : globalThis);
-</script>
-<script>
-"use strict";
-
 const CoreGame = (() => {
   const node = typeof module !== "undefined" && module.exports;
   const Rules = node ? require("../../viewer/core-engine-rules.js") : window.CORE_RULES;
@@ -789,6 +703,309 @@ if (typeof module !== "undefined") module.exports = Stones;
 <script>
 "use strict";
 
+const CoreSound = (initial = true) => {
+  const PENTA = [0, 2, 4, 7, 9], hz = m => 440 * 2 ** ((m - 69) / 12);
+  const chain = n => { let i = n + 2; while (i > 11) i -= 5; return 60 + PENTA[i % 5] + 12 * Math.floor(i / 5); };
+  let enabled = Boolean(initial), ctx = null, out = null, room = null;
+
+  function ready() {
+    if (!enabled) return null;
+    if (!ctx) {
+      const Audio = window.AudioContext || window.webkitAudioContext;
+      if (!Audio) return null;
+      try { if (navigator.audioSession) navigator.audioSession.type = "ambient"; } catch {}
+      ctx = new Audio({ latencyHint: "interactive" });
+      out = ctx.createDynamicsCompressor(); out.threshold.value = -12; out.ratio.value = 4;
+      const level = ctx.createGain(); level.gain.value = .45; out.connect(level).connect(ctx.destination);
+      const n = Math.floor(ctx.sampleRate * 1.3), ir = ctx.createBuffer(2, n, ctx.sampleRate);
+      for (let ch = 0; ch < 2; ch++) { const d = ir.getChannelData(ch); let low = 0; for (let i = 0; i < n; i++) { low += ((Math.random() * 2 - 1) - low) * (.5 - .4 * i / n); d[i] = low * (1 - i / n) ** 3.2; } }
+      room = ctx.createConvolver(); room.buffer = ir; const wet = ctx.createGain(); wet.gain.value = .22; room.connect(wet).connect(out);
+    }
+    if (ctx.state !== "running") ctx.resume().catch(() => {});
+    return ctx;
+  }
+  function tone(freq, delay, dur, vol, type, x) {
+    const a = ready(); if (!a) return;
+    const t = a.currentTime + delay, osc = a.createOscillator(), gain = a.createGain();
+    osc.type = type; osc.frequency.value = freq;
+    gain.gain.setValueAtTime(.0001, t); gain.gain.linearRampToValueAtTime(vol, t + .006); gain.gain.exponentialRampToValueAtTime(.0005, t + dur);
+    let end = osc.connect(gain);
+    if (a.createStereoPanner) { const p = a.createStereoPanner(); p.pan.value = (x - 2) * .26; end = end.connect(p); }
+    end.connect(out); end.connect(room); osc.start(t); osc.stop(t + dur + .03);
+  }
+  const bell = (f, vol, dur, delay = 0, x = 2) => { tone(f, delay, dur, vol, "sine", x); tone(f * 2.004, delay, dur * .42, vol * .2, "sine", x); };
+
+  return {
+    isEnabled: () => enabled, setEnabled(v) { enabled = Boolean(v); }, unlock() { ready(); },
+    land(e, x = 2) { tone(Math.max(85, 165 - e * 6), 0, .085, .09, "triangle", x); },
+    merge(step, k, x = 2) {
+      const m = chain(step);
+      if (k >= 5) [0, 4, 7, 12, 16].forEach((s, i) => bell(hz(m + s), .11, .9, i * .025, x));
+      else if (k >= 3) (k === 4 ? [0, 4, 7, 12] : [0, 4, 7]).forEach((s, i) => bell(hz(m + s), .10, .65, i * .022, x));
+      else bell(hz(m), .12, .45, 0, x);
+    },
+    milestone(e, x = 2) { tone(65.4, 0, .9, .22, "sine", 2); bell(523.25 * 2 ** ((e - 14) * 2 / 12), .13, 1.4, .04, x); },
+    best() { [0, 4, 7, 12].forEach((s, i) => bell(392 * 2 ** (s / 12), .09, .9, i * .07, i + .5)); },
+    over() { [0, -3, -7, -12].forEach((s, i) => bell(329.6 * 2 ** (s / 12), .09, .85, i * .12)); },
+  };
+};
+</script>
+<script>
+"use strict";
+
+const DomView = (stage, { still }) => {
+  const at = (x, y) => `calc(var(--p) * ${x}) calc(var(--p) * ${5 - y})`;
+  const cols = Array.from({ length: 5 }, (_, x) => { const c = document.createElement("div"); c.className = "col"; c.style.left = `calc(var(--p) * ${x})`; stage.append(c); return c; });
+  const next = document.getElementById("nextStone"), wash = document.getElementById("wash");
+  const put = (el, x, y, ms = 0, ease = "cubic-bezier(.3,.7,.3,1)") => { el.style.transition = ms && !still() ? `translate ${ms}ms ${ease}` : "none"; el.style.translate = at(x, y); };
+  function fx(cls, [x, y], color, frames, options) {
+    const el = document.createElement("i"); el.className = cls; el.style.setProperty("--c", color); el.style.translate = at(x, y); stage.append(el);
+    el.animate(frames, { fill: "both", easing: "ease-out", ...options }).onfinish = () => el.remove();
+  }
+  const view = {
+    kind: "dom",
+    stone(e, x, y, pop) {
+      const el = document.createElement("div"); el.className = "stone"; Stones.paint(el, e); put(el, x, y); stage.append(el);
+      if (pop) el.animate([{ scale: .5, opacity: 0 }, { scale: 1, opacity: 1 }], { duration: 130, easing: "ease-out" });
+      return { e, el };
+    },
+    hand: (e, x) => view.stone(e, x, 5, true),
+    next(e) { next.style.visibility = e ? "" : "hidden"; if (e) Stones.paint(next, e); },
+    slide(h, x, y) { put(h.el, x, y, 90); },
+    fall(h, x, y, ms) { put(h.el, x, 5); void h.el.offsetWidth; put(h.el, x, y, ms, "cubic-bezier(.55,.08,.68,.53)"); },
+    settle(h, x, y, ms) { put(h.el, x, y, ms); },
+    land(h) { if (!still()) h.el.animate([{ scale: "1.07 .88" }, { scale: 1 }], { duration: 170, easing: "ease-out" }); },
+    gather(to, from, v, [x, y], ms) { for (const h of from) { h.el.style.zIndex = 1; put(h.el, x, y, ms); setTimeout(() => h.el.remove(), ms); } },
+    fuse(h, v, k, [x, y], first) {
+      const el = h.el, c = Stones.color(v); h.e = v; Stones.paint(el, v); if (still()) return;
+      el.animate([{ scale: .82 }, { scale: 1.08 + .05 * k, offset: .35 }, { scale: .98, offset: .7 }, { scale: 1 }], { duration: 280, easing: "ease-out" });
+      for (let i = 0; i < k - 2; i++) fx("ring", [x, y], c, [{ scale: 1, opacity: .8 }, { scale: 1.7 + .35 * i, opacity: 0 }], { duration: 520, delay: i * 90 });
+      if (first || k === 5) {
+        wash.style.background = `radial-gradient(circle at 50% 55%, ${Stones.alpha(c, .55)}, ${Stones.alpha(c, .12)} 75%)`;
+        wash.animate([{ opacity: 0 }, { opacity: 1, offset: .25 }, { opacity: 0 }], { duration: 1900, easing: "ease-out" });
+      }
+    },
+    pulse(h) { h.el.animate([{ scale: 1 }, { scale: 1.12, offset: .4 }, { scale: 1 }], { duration: 240 }); },
+    shake(h) { h.el.animate([{ rotate: "0deg" }, { rotate: "-7deg" }, { rotate: "7deg" }, { rotate: "0deg" }], { duration: 130, iterations: 3 }); },
+    fade(h, ms = 260) { h.el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: ms, fill: "forwards" }).onfinish = () => h.el.remove(); },
+    aim(x, on, e) { cols.forEach((c, i) => { c.classList.toggle("on", on && i === x); if (e) c.style.setProperty("--c", Stones.color(e)); }); },
+    clear() { for (const el of stage.querySelectorAll(".stone, .ring")) el.remove(); },
+  };
+  return view;
+};
+</script>
+<script>
+"use strict";
+
+const GlView = (stage, { still }) => {
+  const canvas = document.createElement("canvas"); canvas.id = "gl"; canvas.setAttribute("aria-hidden", "true");
+  const gl = canvas.getContext("webgl2", { alpha: false, antialias: false, powerPreference: "high-performance", failIfMajorPerformanceCaveat: false });
+  if (!gl) return null;
+
+  const VS = `#version 300 es
+  uniform vec4 uBox; uniform vec2 uView; out vec2 p;
+  void main() { vec2 q = vec2(gl_VertexID & 1, gl_VertexID >> 1); p = mix(uBox.xy, uBox.zw, q); gl_Position = vec4(p / uView * vec2(2, -2) + vec2(-1, 1), 0, 1); }`;
+  const STONE = `#version 300 es
+  precision highp float; in vec2 p; out vec4 o;
+  uniform vec2 uC[5], uHalf, uLight; uniform int uN, uPass; uniform float uR, uMelt, uS, uGlow, uRare, uTime, uAlpha, uGlyph, uInkA; uniform vec3 uCol, uUnder, uInk; uniform sampler2D uTex;
+  float box(vec2 q) { vec2 a = abs(q) - uHalf + uR; return length(max(a, 0.)) + min(max(a.x, a.y), 0.) - uR; }
+  float smin(float a, float b, float k) { float h = max(k - abs(a - b), 0.) / k; return min(a, b) - h * h * k * .25; }
+  float shape(vec2 q) { float d = box(q - uC[0]); for (int i = 1; i < 5; i++) if (i < uN) d = smin(d, box(q - uC[i]), max(uMelt, .001)); return d; }
+  void main() {
+    vec2 away = uC[0] - uLight, l = -away / max(length(away), 1.);
+    if (uPass == 0) {
+      float d = shape(p + l * uS * .07), w = uS * (.07 + .11 * uGlow);
+      float a = (.20 + .24 * uGlow) * exp(-max(d, 0.) / w) * uAlpha; o = vec4(uCol * a, a); return;
+    }
+    float d = shape(p), aa = max(fwidth(d), 1e-4), cover = clamp(.5 - d / aa, 0., 1.);
+    if (cover <= 0.) discard;
+    vec2 n = vec2(dFdx(d), -dFdy(d)); n /= max(length(n), 1e-5);
+    vec2 q = (p - uC[0]) / uHalf;
+    vec3 c = mix(uCol, uUnder, smoothstep(.28, 1., q.y));
+    float rim = smoothstep(-.115 * uS, -.01 * uS, d), lit = dot(n, l);
+    c = mix(c, vec3(1), rim * rim * .46 * max(lit, 0.)); c *= 1. - rim * .17 * max(-lit, 0.);
+    if (uRare > 0.) {
+      float a = atan(q.y, q.x) + uTime * .35 + dot(p - uLight, vec2(.004));
+      vec3 film = .5 + .5 * cos(a * 2. + vec3(0., 2.1, 4.2)); c = mix(c, mix(film, vec3(1), .35), rim * uRare * .62);
+    }
+    float ink = 0.;
+    for (int i = 0; i < 5; i++) if (i < uN) {
+      vec2 g = (p - uC[i]) / (uHalf * 2.) + .5; vec2 cell = vec2(mod(uGlyph, 8.), floor(uGlyph / 8.));
+      float t = texture(uTex, (cell + clamp(g, 0., 1.)) / vec2(8., 4.)).r; if (g.x > 0. && g.x < 1. && g.y > 0. && g.y < 1.) ink = max(ink, t);
+    }
+    c = mix(c, uInk, ink * uInkA);
+    o = vec4(c, 1) * cover * uAlpha;
+  }`;
+  const WELL = `#version 300 es
+  precision highp float; in vec2 p; out vec4 o; uniform vec2 uMid, uHalf; uniform float uR; uniform vec4 uTint;
+  void main() { vec2 a = abs(p - uMid) - uHalf + uR; float d = length(max(a, 0.)) + min(max(a.x, a.y), 0.) - uR;
+    vec3 c = mix(vec3(.941, .945, .957), uTint.rgb, uTint.a * (.55 + .45 * smoothstep(-uHalf.y, uHalf.y, uMid.y - p.y)));
+    float k = clamp(.5 - d / max(fwidth(d), 1e-4), 0., 1.); o = vec4(c, 1) * k; }`;
+  const WAVE = `#version 300 es
+  precision highp float; in vec2 p; out vec4 o; uniform vec2 uAt; uniform float uRad, uWide, uPower, uFill; uniform vec3 uCol;
+  void main() { float r = length(p - uAt); vec3 e = exp(-pow((vec3(r) - uRad - uWide * vec3(-.35, 0., .35)) / uWide, vec3(2)));
+    float a = max(e.r, max(e.g, e.b)) * uPower; vec3 c = mix(uCol, e, .22); float f = uFill * smoothstep(uRad + uWide, uRad * .2, r);
+    o = vec4(c * a, a) + vec4(uCol * f, f) * (1. - a); }`;
+
+  let prog = {}, tex = null;
+  function build() {
+    const make = fs => {
+      const pr = gl.createProgram();
+      for (const [type, src] of [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, fs]]) { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); gl.attachShader(pr, s); }
+      gl.linkProgram(pr); if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) throw new Error("shader");
+      const u = {}; for (let i = 0; i < gl.getProgramParameter(pr, gl.ACTIVE_UNIFORMS); i++) { const name = gl.getActiveUniform(pr, i).name; u[name.replace("[0]", "")] = gl.getUniformLocation(pr, name); }
+      return { pr, u };
+    };
+    prog = { stone: make(STONE), well: make(WELL), wave: make(WAVE) };
+    gl.bindVertexArray(gl.createVertexArray()); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.clearColor(1, 1, 1, 1);
+    tex = gl.createTexture(); digits();
+  }
+  function digits() {
+    const s = 256, c = document.createElement("canvas"); c.width = s * 8; c.height = s * 4; const g = c.getContext("2d", { willReadFrequently: true });
+    g.fillStyle = "#000"; g.fillRect(0, 0, c.width, c.height); g.fillStyle = "#fff"; g.font = `800 ${s * .5}px Rounded, sans-serif`; g.textAlign = "center";
+    for (let e = 1; e < 32; e++) g.fillText(e, (e % 8 + .5) * s, Math.floor(e / 8) * s + s * .68);
+    gl.bindTexture(gl.TEXTURE_2D, tex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, gl.RED, gl.UNSIGNED_BYTE, c); gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  }
+  try { build(); } catch { return null; }
+  document.body.prepend(canvas); document.body.classList.add("gl");
+
+  const nextBox = document.getElementById("nextStone");
+  let W = 1, H = 1, S = 60, P = 65, X0 = 0, Y0 = 0, NX = 0, NY = 0, NS = .6, sharp = Math.min(devicePixelRatio || 1, 3);
+  function layout() {
+    const r = stage.getBoundingClientRect(), n = nextBox.getBoundingClientRect();
+    W = innerWidth; H = innerHeight; S = r.width / 5.32; P = S * 1.08; X0 = r.left + S / 2; Y0 = r.top + S / 2; NX = n.left + n.width / 2; NY = n.top + n.height / 2; NS = n.width / S;
+    const w = Math.round(W * sharp), h = Math.round(H * sharp); if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+    if (nextOne) nextOne.ts = nextOne.s = NS;
+    for (const st of list) { const t = home(st); if (!st.go) { st.x = t[0]; st.y = t[1]; } } wake();
+  }
+  const home = h => h.slot === "next" ? [NX, NY] : [X0 + h.gx * P, Y0 + (5 - h.gy) * P];
+
+  const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255), mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
+  const looks = e => { const c = rgb(Stones.color(e)); return { c, under: e < 10 ? c : mix(c, rgb(Stones.color(e + 1)), .5), ink: rgb(Stones.ink(e)), glow: e < 10 ? 0 : Math.min(1, (e - 9) / 8), rare: e < 12 ? 0 : Math.min(1, (e - 11) / 5) }; };
+  let list = [], waves = [], drops = [], nextOne = null, light = [0, 0], holder = null, column = -1, tint = [1, 1, 1], tints = [0, 0, 0, 0, 0];
+  function add(e, gx, gy, slot) {
+    const h = { e, look: looks(e), gx, gy, slot, x: 0, y: 0, vx: 0, vy: 0, s: 1, vs: 0, ts: 1, q: 0, vq: 0, ox: 0, oy: 0, vox: 0, voy: 0, a: 1, go: null, parts: null, order: 0 };
+    [h.x, h.y] = home(h); list.push(h); wake(); return h;
+  }
+  const drop = h => { list = list.filter(o => o !== h); };
+
+  const spring = (o, p, v, to, k, c, dt) => { o[v] += ((to - o[p]) * k - o[v] * c) * dt; o[p] += o[v] * dt; };
+  const near = (...v) => v.every(x => Math.abs(x) < .012);
+  let raf = 0, last = 0, clock = 0, slow = 0, skip = false;
+  function wake() { if (!raf) { last = 0; raf = requestAnimationFrame(frame); } }
+  function step(now, dt) {
+    let moving = false; const steps = Math.max(1, Math.ceil(dt * 240)), h1 = dt / steps;
+    for (const h of list) {
+      const [tx, ty] = home(h), y0 = h.y, x0 = h.x;
+      if (h.go) {
+        const u = Math.min(1, (now - h.go.t) / h.go.ms), k = h.go.fall ? u * u : 1 - (1 - u) ** 3;
+        h.x = h.go.x + (tx - h.go.x) * k; h.y = h.go.y + (ty - h.go.y) * k; if (u >= 1) { h.go = null; h.vx = h.vy = 0; } moving = true;
+      } else for (let i = 0; i < steps; i++) { spring(h, "x", "vx", tx, 900, 46, h1); spring(h, "y", "vy", ty, 900, 46, h1); }
+      if (!near(h.x - tx, h.y - ty, h.vx * .02, h.vy * .02)) moving = true; else if (!h.go) { h.x = tx; h.y = ty; h.vx = h.vy = 0; }
+      for (let i = 0; i < steps; i++) { spring(h, "s", "vs", h.ts, 620, 26, h1); spring(h, "q", "vq", 0, 760, 24, h1); spring(h, "ox", "vox", 0, 420, 20, h1); spring(h, "oy", "voy", 0, 420, 20, h1); }
+      if (!near(h.s - h.ts, h.q, h.vs * .02, h.vq * .02, h.ox * .2, h.oy * .2, h.vox * .005, h.voy * .005)) moving = true;
+      const lim = dt > 0 ? .16 : 0; h.sx = Math.min(lim, Math.abs(h.x - x0) / Math.max(dt, .004) / S * .012); h.sy = Math.min(lim, Math.abs(h.y - y0) / Math.max(dt, .004) / S * .009);
+      if (h.fade) { h.a = Math.max(0, 1 - (now - h.fade.t) / h.fade.ms); moving = true; if (!h.a) drop(h); }
+      if (h.grow) { h.a = Math.min(1, (now - h.grow) / 110); moving = true; if (h.a === 1) h.grow = 0; }
+    }
+    for (const w of waves) moving = true; waves = waves.filter(w => now - w.t < w.ms);
+    for (const d of drops) { d.vy += 9 * S * dt; d.x += d.vx * dt; d.y += d.vy * dt; moving = true; } drops = drops.filter(d => now - d.t < d.ms);
+    const aim = holder && list.includes(holder) ? [holder.x, holder.y] : [X0 + 2 * P, Y0], ease = 1 - Math.exp(-dt * 12);
+    light = light.map((v, i) => v + (aim[i] - v) * ease); if (Math.hypot(light[0] - aim[0], light[1] - aim[1]) > .5) moving = true;
+    tints = tints.map((v, i) => { const to = i === column ? 1 : 0, n = v + (to - v) * (1 - Math.exp(-dt * 22)); if (Math.abs(n - to) > .01) { moving = true; return n; } return to; });
+    return moving;
+  }
+  const shimmer = () => !still() && list.some(h => h.look.rare > 0);
+  function frame(now) {
+    raf = 0; const dt = last ? Math.min(.034, (now - last) / 1000) : 1 / 120, gap = last ? now - last : 0; last = now;
+    const moving = step(now, dt); clock += dt;
+    if (moving) skip = false; else skip = !skip;
+    if (moving || !skip) draw(now);
+    if (moving && gap > 24 && gap < 200) { if (++slow > 24 && sharp > 1.5) { sharp = Math.max(1.5, sharp - .5); slow = 0; layout(); } } else if (moving) slow = Math.max(0, slow - .25);
+    if (moving || shimmer()) raf = raf || requestAnimationFrame(frame); else if (skip) { draw(now); }
+  }
+
+  const quad = (u, x0, y0, x1, y1) => { gl.uniform4f(u.uBox, x0, y0, x1, y1); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); };
+  const use = p => { gl.useProgram(p.pr); gl.uniform2f(p.u.uView, W, H); return p.u; };
+  function draw(now) {
+    if (gl.isContextLost()) return;
+    gl.viewport(0, 0, canvas.width, canvas.height); gl.clear(gl.COLOR_BUFFER_BIT);
+    const wave = use(prog.wave), full = waves.filter(w => w.fill), rings = waves.filter(w => !w.fill);
+    const ring = w => { const u = (now - w.t) / w.ms; if (u < 0) return; const e = 1 - (1 - u) ** 3; gl.uniform2f(wave.uAt, w.x, w.y); gl.uniform1f(wave.uRad, S * .4 + w.far * e); gl.uniform1f(wave.uWide, S * (.07 + .10 * e)); gl.uniform1f(wave.uPower, w.power * (1 - u) ** 1.6); gl.uniform1f(wave.uFill, (w.fill || 0) * Math.min(1, u * 5) * (1 - u) ** 1.5); gl.uniform3fv(wave.uCol, w.c); quad(wave, 0, 0, W, H); };
+    full.forEach(ring);
+    const well = use(prog.well); gl.uniform2f(well.uHalf, S * .522, P * 2 + S * .522); gl.uniform1f(well.uR, S * .27);
+    for (let i = 0; i < 5; i++) { const x = X0 + i * P, y = Y0 + P * 3; gl.uniform2f(well.uMid, x, y); gl.uniform4f(well.uTint, ...tint, tints[i] * .24); quad(well, x - S * .54, y - P * 2.7, x + S * .54, y + P * 2.7); }
+    use(prog.wave); rings.forEach(ring);
+    const u = use(prog.stone); gl.uniform2f(u.uLight, light[0], light[1] - S * .9); gl.uniform1f(u.uTime, still() ? 0 : clock); gl.bindTexture(gl.TEXTURE_2D, tex);
+    const order = [...list].sort((a, b) => a.order - b.order);
+    const layer = pass => { gl.uniform1i(u.uPass, pass); for (const h of order) if (!h.eaten) one(u, h, now, pass); };
+    layer(0);
+    gl.uniform1i(u.uPass, 1);
+    for (const d of drops) { const k = 1 - (now - d.t) / d.ms, r = d.r * k; if (r <= .3) continue; gl.uniform1i(u.uN, 1); gl.uniform2f(u.uC, d.x, d.y); gl.uniform1f(u.uS, r * 2); gl.uniform2f(u.uHalf, r, r); gl.uniform1f(u.uR, r); gl.uniform3fv(u.uCol, d.c); gl.uniform3fv(u.uUnder, d.c); gl.uniform1f(u.uInkA, 0); gl.uniform1f(u.uRare, 0); gl.uniform1f(u.uAlpha, 1); quad(u, d.x - r - 1, d.y - r - 1, d.x + r + 1, d.y + r + 1); }
+    layer(1);
+  }
+  function one(u, h, now, pass) {
+    const s = S * h.s, hx = s / 2 * (1 + h.q * .5 + h.sx - h.sy * .55), hy = s / 2 * (1 - h.q * .6 + h.sy - h.sx * .55), sink = h.q > 0 ? s / 2 - hy : 0;
+    const all = [h, ...(h.parts || [])], pts = all.flatMap(o => [o.x + o.ox, o.y + o.oy + sink]), t = h.melt ? Math.min(1, (now - h.melt.t) / h.melt.ms) : 0, L = h.look, c = h.melt ? mix(L.c, h.melt.c, t * t) : L.c;
+    gl.uniform1i(u.uN, all.length); gl.uniform2fv(u.uC, new Float32Array([...pts, ...Array(10 - pts.length).fill(0)]));
+    gl.uniform2f(u.uHalf, hx, hy); gl.uniform1f(u.uR, Math.min(hx, hy) * .48 * (1 + t * .5)); gl.uniform1f(u.uMelt, h.melt ? S * (.12 + .5 * t) : 0); gl.uniform1f(u.uS, s);
+    gl.uniform1f(u.uGlow, L.glow); gl.uniform1f(u.uRare, L.rare); gl.uniform1f(u.uAlpha, h.a); gl.uniform1f(u.uGlyph, Math.min(31, h.e)); gl.uniform1f(u.uInkA, h.melt ? Math.max(0, 1 - t * 1.6) : 1);
+    gl.uniform3fv(u.uCol, c); gl.uniform3fv(u.uUnder, h.melt ? c : L.under); gl.uniform3fv(u.uInk, L.ink);
+    const xs = pts.filter((_, i) => !(i % 2)), ys = pts.filter((_, i) => i % 2), m = Math.max(hx, hy) + (pass ? S * .16 : S * (.42 + .62 * L.glow));
+    quad(u, Math.min(...xs) - m, Math.min(...ys) - m, Math.max(...xs) + m, Math.max(...ys) + m);
+  }
+
+  const go = (h, gx, gy, ms, fall) => { h.gx = gx; h.gy = gy; h.slot = null; if (still() || !ms) { [h.x, h.y] = home(h); h.go = null; h.vx = h.vy = 0; } else h.go = { x: h.x, y: h.y, t: performance.now(), ms, fall }; wake(); };
+  const view = {
+    kind: "gl",
+    stone(e, x, y, pop) { const h = add(e, x, y); if (pop && !still()) { h.s = .6; h.a = 0; h.grow = performance.now(); } return h; },
+    hand(e, x) {
+      let h = nextOne && nextOne.e === e ? nextOne : null;
+      if (h) { nextOne = null; h.slot = null; h.gx = x; h.gy = 5; h.ts = 1; if (still()) { [h.x, h.y] = home(h); h.s = 1; } } else h = view.stone(e, x, 5, true);
+      h.order = 2; holder = h; wake(); return h;
+    },
+    next(e) {
+      if (nextOne) { drop(nextOne); nextOne = null; }
+      if (e) { nextOne = add(e, 0, 0, "next"); nextOne.ts = NS; nextOne.s = still() ? NS : NS * .5; if (!still()) { nextOne.a = 0; nextOne.grow = performance.now(); } } wake();
+    },
+    slide(h, x, y) { h.gx = x; h.gy = y; if (still()) [h.x, h.y] = home(h); wake(); },
+    fall(h, x, y, ms) { h.x = X0 + x * P; h.s = h.ts = 1; h.order = 1; go(h, x, y, ms, true); },
+    settle(h, x, y, ms) { if (h.gx !== x || h.gy !== y) { go(h, x, y, ms, true); h.bump = true; setTimeout(() => { if (h.bump) { h.bump = false; view.land(h, .5); } }, ms); } },
+    land(h, power = 1) {
+      h.order = 0; if (still()) return; h.vq += 7.5 * power;
+      const below = list.find(o => o.gx === h.gx && o.gy === h.gy - 1 && !o.slot && !o.eaten); if (below) below.vq += 3.2 * power; wake();
+    },
+    gather(to, from, v, at, ms) {
+      if (still()) { from.forEach(drop); return; }
+      to.parts = from.slice(0, 4); to.melt = { t: performance.now(), ms, c: rgb(Stones.color(v)) }; to.order = 1;
+      for (const h of from) { h.eaten = true; go(h, ...at, ms, true); }
+    },
+    fuse(h, v, k, [x, y], first) {
+      for (const o of h.parts || []) drop(o); h.parts = h.melt = null; h.e = v; h.look = looks(v); h.order = 1; wake(); if (still()) return;
+      const now = performance.now(), c = h.look.c; h.s = 1 + .035 * k; h.vs = 2.2 + 1.5 * (k - 2); h.vq = -2.5;
+      for (const o of list) if (o !== h && !o.slot && o !== holder) { const dx = o.x - h.x, dy = o.y - h.y, r = Math.hypot(dx, dy) / P; if (r > .1 && r < 1.2 + k * .5) { const f = S * (k - 1) * 1.15 / (r * r + .4); o.vox += dx / (r * P) * f * 2; o.voy += dy / (r * P) * f * 2; } }
+      if (k >= 3) for (let i = 0; i < k - 2; i++) waves.push({ x: h.x, y: h.y, c, t: now + i * 90, ms: 620, far: S * (.9 + .5 * k), power: .5 });
+      if (k >= 4 || first) for (let i = 0; i < 6 + 2 * k; i++) { const a = i * 2.4, f = S * (3 + 2.4 * ((i * .618) % 1)); drops.push({ x: h.x, y: h.y, vx: Math.cos(a) * f, vy: Math.sin(a) * f - S * 2, r: S * (.05 + .06 * ((i * .37) % 1)), c, t: now, ms: 520 + 30 * (i % 5) }); }
+      if (first || k === 5) waves.push({ x: h.x, y: h.y, c, t: now, ms: 2000, far: Math.hypot(W, H), power: .35, fill: .42 });
+    },
+    pulse(h) { h.vs += 5; h.vq -= 1.5; wake(); },
+    shake(h) { h.vox += S * 9; wake(); },
+    fade(h, ms = 260) { h.fade = { t: performance.now(), ms: still() ? 1 : ms }; h.order = 1; if (holder === h) holder = null; wake(); },
+    aim(x, on, e) { column = on ? x : -1; if (e) tint = rgb(Stones.color(e)); wake(); },
+    clear() { list = []; waves = []; drops = []; nextOne = holder = null; wake(); },
+  };
+  canvas.addEventListener("webglcontextlost", ev => ev.preventDefault());
+  canvas.addEventListener("webglcontextrestored", () => { build(); wake(); });
+  new ResizeObserver(layout).observe(stage); addEventListener("resize", layout);
+  document.fonts.load("800 60px Rounded").then(() => { digits(); wake(); }).catch(() => {});
+  layout(); light = [X0 + 2 * P, Y0];
+  return view;
+};
+</script>
+<script>
+"use strict";
+
 (() => {
   const $ = id => document.getElementById(id);
   const site = location.protocol === "https:" || location.protocol === "http:";
@@ -808,7 +1025,7 @@ if (typeof module !== "undefined") module.exports = Stones;
   const still = matchMedia("(prefers-reduced-motion: reduce)");
   const wait = ms => new Promise(r => setTimeout(r, still.matches ? Math.min(ms, 60) : ms));
   const fmt = n => n.toLocaleString("en-US");
-  const sfx = window.CoreAudio.createAudioSfx(load("sound", true));
+  const sfx = CoreSound(load("sound", true));
   const stage = $("stage");
 
   let game = null, named = false;
@@ -816,41 +1033,11 @@ if (typeof module !== "undefined") module.exports = Stones;
   let els = [], hand = null, handX = 2, aimed = false;
   let busy = false, queued = -1, run = 0;
 
-  const cols = Array.from({ length: 5 }, (_, x) => { const c = document.createElement("div"); c.className = "col"; c.style.left = `calc(var(--p) * ${x})`; stage.append(c); return c; });
+  const view = GlView(stage, { still: () => still.matches }) || DomView(stage, { still: () => still.matches });
   const at = (x, y) => `calc(var(--p) * ${x}) calc(var(--p) * ${5 - y})`;
-  function put(el, x, y, ms = 0, ease = "cubic-bezier(.3,.7,.3,1)") { el.style.transition = ms ? `translate ${ms}ms ${ease}` : "none"; el.style.translate = at(x, y); }
-  function make(e, x, y, pop = false) {
-    const el = document.createElement("div"); el.className = "stone"; Stones.paint(el, e); put(el, x, y); stage.append(el);
-    if (pop) el.animate([{ scale: .5, opacity: 0 }, { scale: 1, opacity: 1 }], { duration: 130, easing: "ease-out" });
-    return el;
-  }
-  function fade(el, ms = 260) { el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: ms, fill: "forwards" }).onfinish = () => el.remove(); }
-  function fx(cls, x, y, color, frames, options) {
-    if (still.matches) return;
-    const el = document.createElement("i"); el.className = cls; el.style.setProperty("--c", color); el.style.translate = at(x, y); stage.append(el);
-    el.animate(frames, { fill: "both", easing: "ease-out", ...options }).onfinish = () => el.remove();
-  }
-  function aim(x, on = true) {
-    handX = Math.max(0, Math.min(4, x)); aimed = on;
-    cols.forEach((c, i) => { c.classList.toggle("on", on && i === handX); if (hand) c.style.setProperty("--c", Stones.color(Number(hand.textContent))); });
-    if (hand && !still.matches) put(hand, handX, 5, 90); else if (hand) put(hand, handX, 5);
-  }
-  function hold(e) { hand = make(e, handX, 5, true); aim(handX, aimed); }
-
-  function celebrate(m, first) {
-    const [x, y] = m.to, el = els[x][y], c = Stones.color(m.v), up = .08 + .05 * m.k;
-    if (!still.matches) el.animate([{ scale: .82 }, { scale: 1 + up, offset: .35 }, { scale: .98, offset: .7 }, { scale: 1 }], { duration: 280, easing: "ease-out" });
-    for (let i = 0; i < m.k - 2; i++) fx("ring", x, y, c, [{ scale: 1, opacity: .8 }, { scale: 1.7 + .35 * i, opacity: 0 }], { duration: 520, delay: i * 90 });
-    if (m.k >= 4 || first) for (let i = 0; i < 12; i++) {
-      const a = i * Math.PI / 6 + .2, r = 90 + 50 * (i % 3);
-      fx("dot", x, y, c, [{ transform: "scale(.2)", opacity: 1 }, { transform: `translate(${Math.cos(a) * r}%, ${Math.sin(a) * r}%) scale(.05)`, opacity: 0 }], { duration: 620 });
-    }
-    if ((first || m.k === 5) && !still.matches) {
-      $("wash").style.background = `radial-gradient(circle at 50% 55%, ${Stones.alpha(c, .55)}, ${Stones.alpha(c, .12)} 75%)`;
-      $("wash").animate([{ opacity: 0 }, { opacity: 1, offset: .25 }, { opacity: 0 }], { duration: 1900, easing: "ease-out" });
-    }
-    if (navigator.vibrate && navigator.userActivation?.hasBeenActive) navigator.vibrate(m.k >= 3 ? [12, 30, 12] : 8);
-  }
+  function aim(x, on = true) { handX = Math.max(0, Math.min(4, x)); aimed = on; view.aim(handX, on, hand?.e); if (hand) view.slide(hand, handX, 5); }
+  function hold(e) { hand = view.hand(e, handX); aim(handX, aimed); }
+  function buzz(k) { if (navigator.vibrate && navigator.userActivation?.hasBeenActive) navigator.vibrate(k >= 4 ? [14, 24, 20, 24, 28] : k === 3 ? [12, 30, 16] : 8); }
 
   async function drop(x) {
     if (!hand && !busy) return;
@@ -858,7 +1045,7 @@ if (typeof module !== "undefined") module.exports = Stones;
     if (busy) { queued = x; return; }
     if (lesson < 0 && game.over) return;
     busy = true;
-    const me = run, live = () => me === run, el = hand, e = Number(el.textContent), y = els[x].length;
+    const me = run, live = () => me === run, el = hand, e = el.e, y = els[x].length;
     hand = null; $("finger")?.remove();
     if (lesson >= 0) return teach(x, y, el, e, live);
 
@@ -874,29 +1061,27 @@ if (typeof module !== "undefined") module.exports = Stones;
   }
   function free() { busy = false; if (queued >= 0) { const x = queued; queued = -1; drop(x); } }
 
-  async function land(el, e, x, y) {
+  async function land(h, e, x, y) {
     const ms = still.matches ? 0 : 70 * Math.sqrt(6 - y);
-    put(el, x, 5); void el.offsetWidth; put(el, x, y, ms, "cubic-bezier(.55,.08,.68,.53)");
-    await wait(ms); sfx.land(e);
-    if (!still.matches) el.animate([{ scale: "1.07 .88" }, { scale: 1 }], { duration: 170, easing: "ease-out" });
+    view.fall(h, x, y, ms); await wait(ms); sfx.land(e, x); view.land(h);
   }
   async function resolve(rounds, live) {
     const beat = ms => queued >= 0 ? Math.min(ms, 110) : ms;
     for (let i = 0; i < rounds.length; i++) {
       const start = performance.now();
-      await wait(beat(i ? 0 : 70)); if (!live()) return;
-      for (const m of rounds[i].merges) for (const [cx, cy] of m.cells) {
-        if (cx === m.to[0] && cy === m.to[1]) continue;
-        const gone = els[cx][cy]; els[cx][cy] = null; gone.style.zIndex = 1; put(gone, ...m.to, 90); setTimeout(() => gone.remove(), 90);
-      }
-      await wait(80); if (!live()) return;
+      await wait(beat(i ? 0 : 50)); if (!live()) return;
       for (const m of rounds[i].merges) {
-        const reached = load("reached", 7), first = lesson < 0 && m.v > reached;
+        const from = m.cells.filter(([cx, cy]) => cx !== m.to[0] || cy !== m.to[1]).map(([cx, cy]) => { const h = els[cx][cy]; els[cx][cy] = null; return h; });
+        view.gather(els[m.to[0]][m.to[1]], from, m.v, m.to, 110);
+      }
+      await wait(105); if (!live()) return;
+      for (const m of rounds[i].merges) {
+        const first = lesson < 0 && m.v > load("reached", 7), x = m.to[0];
         if (first) store("reached", m.v);
-        Stones.paint(els[m.to[0]][m.to[1]], m.v); celebrate(m, first); sfx.merge(i, m.k); if (first && m.v >= 10) sfx.milestone(m.v);
+        view.fuse(els[x][m.to[1]], m.v, m.k, m.to, first); buzz(m.k); sfx.merge(i, m.k, x); if (first && m.v >= 10) sfx.milestone(m.v, x);
       }
       await wait(beat(140)); if (!live()) return;
-      els = els.map(c => c.filter(Boolean)); els.forEach((c, cx) => c.forEach((s, cy) => put(s, cx, cy, 120)));
+      els = els.map(c => c.filter(Boolean)); els.forEach((c, cx) => c.forEach((h, cy) => view.settle(h, cx, cy, 120)));
       await wait(beat(120)); if (!live()) return;
       if (i < rounds.length - 1) await wait(Math.max(0, beat(455) - (performance.now() - start)));
       if (!live()) return;
@@ -905,7 +1090,7 @@ if (typeof module !== "undefined") module.exports = Stones;
 
   function showLesson() {
     clear(); lesson = Math.max(0, lesson);
-    els = LESSON.boards[lesson].map((c, x) => c.map((e, y) => make(e, x, y, true)));
+    els = LESSON.boards[lesson].map((c, x) => c.map((e, y) => view.stone(e, x, y, true)));
     handX = 2; hold(LESSON.hand); showNext(); pointAt();
     busy = false; queued = -1;
   }
@@ -914,7 +1099,7 @@ if (typeof module !== "undefined") module.exports = Stones;
     if (x !== LESSON.col) {
       await land(el, e, x, y); if (!live()) return;
       await wait(180); if (!live()) return;
-      fade(el); await wait(280); if (!live()) return;
+      view.fade(el); await wait(280); if (!live()) return;
       queued = -1; busy = false; hold(LESSON.hand); pointAt(); return;
     }
     els[x].push(el);
@@ -930,7 +1115,7 @@ if (typeof module !== "undefined") module.exports = Stones;
   }
 
   function clear() {
-    run++; for (const el of stage.querySelectorAll(".stone, .ring, .dot, .finger")) el.remove();
+    run++; view.clear(); $("finger")?.remove();
     els = [[], [], [], [], []]; hand = null; aim(2, false);
     $("result").hidden = $("again").hidden = $("share").hidden = true; $("info").style.visibility = "";
   }
@@ -938,10 +1123,10 @@ if (typeof module !== "undefined") module.exports = Stones;
     lesson = -1; clear();
     try { game = CoreGame.create(saved || { seed }); } catch { game = CoreGame.create({ seed }); }
     named = isNamed; store(named ? "seeded" : "game", game.save());
-    els = game.board.map((c, x) => c.slice(0, ROWS).map((e, y) => make(e, x, y)));
-    showNext(); showBest(); busy = false; queued = -1;
+    els = game.board.map((c, x) => c.slice(0, ROWS).map((e, y) => view.stone(e, x, y)));
+    showBest(); busy = false; queued = -1;
     if (game.over) return finish(false, () => true, true);
-    hold(game.hand); tell();
+    hold(game.hand); showNext(); tell();
   }
   function open() {
     const seed = hashSeed();
@@ -954,21 +1139,21 @@ if (typeof module !== "undefined") module.exports = Stones;
   const bestOf = () => named ? load("seedBest", {})[game?.seed ?? hashSeed()] || 0 : load("best", 0);
 
   async function finish(spilled, live, quick = false) {
-    busy = true; if (hand) { fade(hand); hand = null; } aim(handX, false);
+    busy = true; if (hand) { view.fade(hand); hand = null; } aim(handX, false);
     const out = els.flatMap(c => c.slice(ROWS)); els = els.map(c => c.slice(0, ROWS));
-    if (!quick) { await wait(250); sfx.over(); for (const el of out) el.animate([{ rotate: "0deg" }, { rotate: "-7deg" }, { rotate: "7deg" }, { rotate: "0deg" }], { duration: 130, iterations: 3 }); await wait(spilled ? 480 : 250); }
-    out.forEach(el => fade(el)); if (!quick) await wait(260); if (!live()) return;
+    if (!quick) { await wait(250); sfx.over(); out.forEach(view.shake); await wait(spilled ? 480 : 250); }
+    out.forEach(h => view.fade(h)); view.next(0); if (!quick) await wait(260); if (!live()) return;
 
     const score = game.score(), before = bestOf(), counts = game.start === 0, isBest = counts && score > before;
     if (isBest) named ? store("seedBest", { ...load("seedBest", {}), [game.seed]: score }) : store("best", score);
     $("result").hidden = false; $("info").style.visibility = "hidden"; $("score").textContent = "0"; $("label").className = ""; $("label").textContent = "SCORE"; reach(0);
 
-    const list = els.flat().map(el => ({ el, e: Number(el.textContent) })).sort((a, b) => a.e - b.e);
+    const list = els.flat().sort((a, b) => a.e - b.e);
     let skip = quick || still.matches; const hurry = () => { skip = true; }; if (!skip) addEventListener("pointerdown", hurry, { once: true });
     for (let i = 0; i < list.length && !skip; i++) {
       await wait(i === list.length - 1 ? 380 : 75); if (!live()) return;
       $("score").textContent = fmt(CoreGame.points(list.slice(0, i + 1).map(s => s.e))); reach(list[i].e);
-      list[i].el.animate([{ scale: 1 }, { scale: 1.12, offset: .4 }, { scale: 1 }], { duration: 240 });
+      view.pulse(list[i]);
       sfx.land(list[i].e);
     }
     removeEventListener("pointerdown", hurry);
@@ -982,7 +1167,7 @@ if (typeof module !== "undefined") module.exports = Stones;
     $("reach").innerHTML = html; $("reach").setAttribute("aria-label", `Biggest stone ${top}`);
   }
 
-  function showNext() { $("next").style.visibility = lesson >= 0 ? "hidden" : ""; if (lesson < 0) Stones.paint($("nextStone"), game.next); }
+  function showNext() { $("next").style.visibility = lesson >= 0 ? "hidden" : ""; view.next(lesson < 0 ? game.next : 0); }
   function showBest() {
     const b = bestOf(); $("crown").innerHTML = b ? ICONS.crown : ""; $("bestText").textContent = b ? fmt(b) : "";
     $("seedOff").hidden = !named || lesson >= 0; if (named && game) $("seedOff").innerHTML = `${CoreSeed.code(game.seed)}${ICONS.close}`;
