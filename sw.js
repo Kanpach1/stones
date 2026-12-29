@@ -1,5 +1,5 @@
 "use strict";
-const NAME = "game-279ce1de643c", PAGE = "./";
+const NAME = "game-e0148fd0d8d5", PAGE = "./";
 self.addEventListener("install", ev => ev.waitUntil(caches.open(NAME).then(c => c.addAll([PAGE, "manifest.webmanifest", "icon-192.png"])).then(() => self.skipWaiting())));
 self.addEventListener("activate", ev => ev.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith("game-") && k !== NAME).map(k => caches.delete(k)))).then(() => self.clients.claim())));
 self.addEventListener("fetch", ev => {

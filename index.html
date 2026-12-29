@@ -97,6 +97,12 @@ form { display: flex; gap: 8px; margin: 4px 0 14px; }
 #seedGo { background: var(--well); width: 50px; border-radius: 16px; }
 dialog .go { width: 100%; }
 .quiet { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+#turn { display: none; }
+@media (min-aspect-ratio: 3/2) and (max-height: 500px) and (pointer: coarse) {
+  #turn { display: grid; place-items: center; position: fixed; inset: 0; z-index: 10; background: #fff; }
+  #turn svg { width: 72px; height: 72px; stroke-width: 1.6; animation: turn 2.4s ease-in-out infinite; }
+}
+@keyframes turn { 0%, 25% { rotate: -90deg; } 60%, 100% { rotate: 0deg; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 </style>
 </head>
@@ -124,6 +130,7 @@ dialog .go { width: 100%; }
     <button id="share" aria-label="Share picture" hidden></button>
   </div>
 </main>
+<div id="turn" role="img" aria-label="Turn your phone upright"><svg viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.8h2"/></svg></div>
 <div id="say" class="quiet" aria-live="polite"></div>
 
 <dialog id="menu" aria-label="Menu">
